@@ -90,7 +90,7 @@ Offsets are integers in the range `0 <= offset_ticks < cell_width_ticks`. Positi
 | G | 640 | 16 | 40 |
 | H | 1,280 | 32 | 40 |
 
-The implementation uses Wang-style integer hashing for RNG initialization and the MINSTD recurrence for deterministic placement draws. Mass-code-specific draw positions and selection rules are implemented in `edcoords.py`; `seeds.csv` holds the common numeric constants.
+The implementation uses Wang-style integer hashing for RNG initialization and the MINSTD recurrence for deterministic placement draws. Mass-code-specific draw positions and selection rules are implemented in `edcoords.py`.
 
 ## Accuracy and limitations
 
@@ -98,9 +98,10 @@ The model was fitted and checked against observed system names, ID64s, and XYZ c
 
 Known limitations:
 
-- Lower-mass systems may depend on coarse cells reserved during generation of their parent subsector. The full inherited state is not yet reconstructed.
+- Lower-mass systems may depend on coarse cells reserved during generation of their parent boxel/subsector.
 - Some observed systems do not follow the currently recovered ordinary placement path.
 - Community catalogs are incomplete and occasionally contain rounded coordinates.
+- Permit lock or name overrides such as IC 4673 Sector are not yet implemented.
 
 When a required parent state is recognized as missing, the program refuses to return an exact XYZ unless a placement assumption or inherited cells are provided. Other unresolved paths may still produce incorrect coordinates.
 
