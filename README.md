@@ -29,7 +29,7 @@ Keep these files in the same directory:
 | --- | --- |
 | `edcoords.py` | Address conversion and coordinate calculations |
 | `galaxy_name_tables.csv` | Procedural sector-name components |
-| `seeds.csv` | Coordinate-frame, RNG, and placement-grid constants |
+| `catalog_systems.csv` | Known catalog star overrides |
 
 ## Usage
 
