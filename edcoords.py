@@ -1,20 +1,30 @@
 #!/usr/bin/env python3
-"""Convert Elite Dangerous procedural system names and ID64s to coordinates."""
+"""ED-Telescope POC: conservative procedural name/ID64 to XYZ transform.
 
-import argparse
+Stdout: one X / Y / Z triple on success, otherwise empty.
+Exit 0: coordinate; 1: unresolved/invalid; 2: catalog system (name on stderr).
+"""
 import csv
 import re
+import sys
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-
 DATA_DIR = Path(__file__).resolve().parent
 NAME_PATTERN = re.compile(
     r"^(?P<sector>.+?)\s+(?P<box>[A-Z]{2}-[A-Z])\s+"
-    r"(?P<mass>[a-h])(?:(?P<n1>\d+)-)?(?P<n2>\d+)$", re.I
-)
+    r"(?P<mass>[a-h])(?:(?P<n1>\d+)-)?(?P<n2>\d+)$", re.I)
+GALAXY_ORIGIN = (49985, 40985, 24105)
+TICKS_PER_LY = 32
+MINSTD_A = 48271
+MINSTD_M = 2147483647
+PLACEMENT_GRIDS = {0: 10, 1: 10, 2: 20, 3: 16, 4: 16, 5: 16, 6: 16, 7: 32}
+# Conservative resource bound, not a stellar population limit.
+MAX_REPLAY_SERIAL = 100000
 
+class PlacementUnresolved(RuntimeError):
+    pass
 
 def load_tables():
     tables = {}
@@ -32,20 +42,6 @@ def load_tables():
 
     return (weighted("prefix"), weighted("infix_v"), weighted("infix_c"),
             words("suffix_v"), words("suffix_c"), "".join(words("masscode")))
-
-
-PREFIXES, INFIX_V, INFIX_C, SUFFIX_V, SUFFIX_C, MASSCODES = load_tables()
-
-# Galaxy geometry and MINSTD constants.
-GALAXY_ORIGIN = (49985, 40985, 24105)
-TICKS_PER_LY = 32
-MINSTD_A = 48271
-MINSTD_M = 2147483647
-PLACEMENT_GRIDS = {0: 10, 1: 10, 2: 20, 3: 16, 4: 16, 5: 16, 6: 16, 7: 32}
-
-class PlacementUnresolved(RuntimeError):
-    """The coordinate depends on unknown inherited parent placement state."""
-
 
 @dataclass(frozen=True)
 class Address:
@@ -74,7 +70,6 @@ class Address:
     def base_id64(self):
         return pack_id64(self.mc, self.xb, self.yb, self.zb, 0)
 
-
 def wang32(n):
     n &= 0xFFFFFFFF
     n = (n * 4097) & 0xFFFFFFFF
@@ -86,7 +81,6 @@ def wang32(n):
     n = (n * 129) & 0xFFFFFFFF
     return (n ^ (n >> 12)) & 0xFFFFFFFF
 
-
 def wang64_to_32(n):
     n &= 0xFFFFFFFFFFFFFFFF
     n = (~n + (n << 18)) & 0xFFFFFFFFFFFFFFFF
@@ -96,18 +90,15 @@ def wang64_to_32(n):
     n = (n + (n << 6)) & 0xFFFFFFFFFFFFFFFF
     return (n ^ (n >> 22)) & 0xFFFFFFFF
 
-
 def minstd_values(id64):
     state = wang64_to_32(id64) % MINSTD_M or 1
     while True:
         state = state * MINSTD_A % MINSTD_M
         yield state
 
-
 def minstd_prefix(id64, count):
     values = minstd_values(id64)
     return [next(values) for _ in range(count)]
-
 
 def decode_id64(value):
     if not 0 <= value < 1 << 64:
@@ -120,7 +111,6 @@ def decode_id64(value):
     serial = value >> (44 - 3 * mass)
     return Address(value, mass, x, y, z, serial)
 
-
 def pack_id64(mass, x, y, z, serial):
     if not 0 <= mass < 8:
         raise ValueError("mass code out of range")
@@ -130,7 +120,6 @@ def pack_id64(mass, x, y, z, serial):
         raise ValueError("boxel index or sequence number out of range")
     return (mass | (z << 3) | (y << (17 - mass)) |
             (x << (30 - 2 * mass)) | (serial << (44 - 3 * mass)))
-
 
 def gen_word(number):
     result, choices = "", PREFIXES
@@ -154,7 +143,6 @@ def gen_word(number):
             return result + suffixes[number]
         choices = INFIX_V if vowel else INFIX_C
 
-
 def sector_name(key):
     count = 1 + (wang32(key) % 2 if key >= 0x4000 else 0)
     words = [0] * count
@@ -167,11 +155,9 @@ def sector_name(key):
         index = (index + 1) % count
     return " ".join(gen_word(number) for number in words)
 
-
 @lru_cache(maxsize=4096)
 def matching_words(word, limit=4096):
     return tuple(n for n in range(limit) if gen_word(n).casefold() == word.casefold())
-
 
 def interleave_words(numbers):
     bits = [0] * len(numbers)
@@ -183,7 +169,6 @@ def interleave_words(numbers):
         bits[word] += 1
         index += 1
     return key
-
 
 @lru_cache(maxsize=4096)
 def sector_key_from_name(name):
@@ -201,13 +186,11 @@ def sector_key_from_name(name):
                 return key
     raise ValueError(f"unknown procedural sector: {name}")
 
-
 def letters_from_index(index):
     n1, code = divmod(index, 17576)
     letters = (chr(65 + code % 26) + chr(65 + code // 26 % 26) +
                "-" + chr(65 + code // 676))
     return letters, n1
-
 
 def index_from_letters(letters, n1=0):
     letters = letters.upper()
@@ -216,7 +199,6 @@ def index_from_letters(letters, n1=0):
         raise ValueError(f"invalid boxel code: {letters}")
     a, b, c = (ord(letters[i]) - 65 for i in (0, 1, 3))
     return a + 26 * b + 676 * c + 17576 * n1
-
 
 def procedural_name(value):
     addr = decode_id64(value) if isinstance(value, int) else value
@@ -227,7 +209,6 @@ def procedural_name(value):
     letters, n1 = letters_from_index(index)
     serial = f"{n1}-{addr.n2}" if n1 else str(addr.n2)
     return f"{sector_name(key)} {letters} {addr.mass_code}{serial}"
-
 
 def name_to_id64(name):
     match = NAME_PATTERN.fullmatch(" ".join(name.split()))
@@ -245,28 +226,31 @@ def name_to_id64(name):
     z = ((key >> 14) & 127) * scale + local[2]
     return pack_id64(mass, x, y, z, int(match["n2"]))
 
-
 def placement_phase(values):
     return 7 if values[1] % 100 <= 50 else 8
 
-
 def a_placement_phase(values):
     return 7 if values[2] % 100 <= 50 else 8
-
 
 def near_coarse_axis(draw, previous, grid_size=16):
     low = max(0, previous - 3)
     high = min(grid_size - 1, previous + 2)
     return low + draw % (high - low + 1)
 
-
 def _xyz_from_coarse(addr, cell, offsets, cell_ticks):
     origin = addr.boxel_origin
     return tuple(origin[i] + (cell[i] * cell_ticks + offsets[i]) / TICKS_PER_LY
                  for i in range(3))
 
-
-def position_from_address(addr, inherited_global_cells=None):
+def position_from_address(addr, inherited_global_cells=None, *, force_global=False,
+                          force_near=False, h_window="original", return_history=False):
+    """Internal replay; never print an unselected placement history."""
+    if force_near and force_global:
+        raise ValueError("cannot force NEAR and GLOBAL simultaneously")
+    if h_window not in ("original", "shifted"):
+        raise ValueError("unknown H GLOBAL window")
+    if force_near and addr.mc >= 6:
+        raise ValueError("H/G do not have a NEAR candidate")
     if addr.mc < 4 and all(n % 2 == 0 for n in (addr.xb, addr.yb, addr.zb)):
         if inherited_global_cells is None:
             raise PlacementUnresolved(
@@ -286,7 +270,10 @@ def position_from_address(addr, inherited_global_cells=None):
         values = minstd_prefix(base_id64 | (serial << serial_shift), 25)
         phase = a_placement_phase(values) if addr.mc == 0 else placement_phase(values)
         if addr.mc == 7:
-            mode, cell_start, offset_start = "global", phase - 4, phase - 1
+            if h_window == "original":
+                mode, cell_start, offset_start = "global", phase - 4, phase - 1
+            else:
+                mode, cell_start, offset_start = "global", phase - 3, phase
         elif addr.mc == 6:
             mode, cell_start, offset_start = "global", phase - 3, phase
         elif addr.mc == 0:
@@ -295,6 +282,11 @@ def position_from_address(addr, inherited_global_cells=None):
         else:
             mode = "near" if values[phase - 3] % 100 <= 49 else "global"
             cell_start, offset_start = phase - 2, phase + 1
+
+        if force_global and addr.mc <= 5:
+            mode = "global"
+        elif force_near and addr.mc <= 5:
+            mode = "near"
 
         for attempt in range(5):
             start = cell_start + attempt * 3
@@ -313,14 +305,16 @@ def position_from_address(addr, inherited_global_cells=None):
                     occupied.add(cell)
                 previous = cell
                 xyz = _xyz_from_coarse(addr, cell, offsets, cell_ticks)
+                if return_history and serial == addr.n2:
+                    history = {"placement_mode": mode, "retry": attempt,
+                               "jitter_start": offset_start + attempt * 3}
                 break
             if mode == "near" and occupied_hit and not previous_hit:
                 mode = "global"
-    return xyz
+    return (xyz, history) if return_history else xyz
 
-
-replay_position = position_from_address
-
+def h_original_plane(addr):
+    return addr.mc == 7 and (addr.xb == 39 or addr.yb == 32 or addr.zb == 19)
 
 @lru_cache(maxsize=1)
 def load_catalog_systems():
@@ -336,65 +330,69 @@ def load_catalog_systems():
     return catalog
 
 
-def find_catalog_system(value):
-    """Resolve an ID64, common name, or procedural alias in the catalog."""
-    catalog = load_catalog_systems()
-    try:
-        return catalog.get(int(value, 0))
-    except ValueError:
-        pass
-    key = " ".join(value.split()).casefold()
-    matches = [row for row in catalog.values()
-               if key in (" ".join(row[field].split()).casefold()
-                          for field in ("name_common", "name_procgen"))]
-    if len(matches) > 1:
-        raise ValueError(f"ambiguous catalog name: {value}; use an ID64 or procedural name")
-    return matches[0] if matches else None
+@lru_cache(maxsize=1)
+def catalog_aliases():
+    aliases = {}
+    for row in load_catalog_systems().values():
+        for field in ("name_common", "name_procgen"):
+            key = " ".join(row[field].split()).casefold()
+            if key:
+                aliases.setdefault(key, set()).add(row["name_common"])
+    return aliases
 
 
-def normalize_input(value):
-    value = value.strip()
-    if not value:
-        raise ValueError("empty input")
-    if value[0].isdigit():
-        addr = decode_id64(int(value, 0))
+def resolve_position(addr):
+    """Return an XYZ only for supported, unambiguous replay histories."""
+    if addr.mc == 0 or addr.n2 > MAX_REPLAY_SERIAL:
+        return None
+    if addr.mc < 4 and all(n % 2 == 0 for n in (addr.xb, addr.yb, addr.zb)):
+        return None
+    if addr.mc == 6 or h_original_plane(addr):
+        return position_from_address(addr)
+    if addr.mc == 7:
+        candidates = (position_from_address(addr),
+                      position_from_address(addr, h_window="shifted"))
     else:
-        addr = decode_id64(name_to_id64(value))
-    return procedural_name(addr), addr
+        candidates = (position_from_address(addr),
+                      position_from_address(addr, force_global=True))
+    return candidates[0] if candidates[0] == candidates[1] else None
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Elite Dangerous system name / ID64 / XYZ")
-    parser.add_argument("system", nargs="+", help="system name or ID64")
-    parser.add_argument("--no-catalog", action="store_true",
-                        help="ignore catalog overrides; use procedural calculation")
-    parser.add_argument("--assume-empty-parent", action="store_true",
-                        help="ignore unknown parent reservations (unverified)")
-    parser.add_argument("--inherited-cell", action="append", nargs=3, type=int,
-                        metavar=("X", "Y", "Z"), default=[],
-                        help="known parent-reserved cell (repeatable)")
-    args = parser.parse_args()
-    if args.inherited_cell and args.assume_empty_parent:
-        parser.error("--inherited-cell conflicts with --assume-empty-parent")
+def main(argv=None):
+    global PREFIXES, INFIX_V, INFIX_C, SUFFIX_V, SUFFIX_C, MASSCODES
+    argv = sys.argv[1:] if argv is None else argv
+    value = " ".join(" ".join(argv).split())
+    if not value:
+        return 1
     try:
-        value = " ".join(args.system)
-        catalog = None if args.no_catalog else find_catalog_system(value)
-        if not catalog:
-            name, addr = normalize_input(value)
-            if not args.no_catalog:
-                catalog = load_catalog_systems().get(addr.id64)
-        if catalog:
-            print(f"Name: {catalog['name_common']}\nProcgen: {catalog['name_procgen']}")
-            print(f"ID64: {catalog['ID64']}")
-            print("XYZ: " + " / ".join(catalog[axis] for axis in "xyz"))
-            print("Source: KNOWN CATALOG OVERRIDE")
-            return 0
-        parent = ([tuple(c) for c in args.inherited_cell] if args.inherited_cell
-                  else ([] if args.assume_empty_parent else None))
-        xyz = position_from_address(addr, parent)
-    except (OSError, ValueError, PlacementUnresolved) as error:
-        parser.exit(1, f"Error: {error}\n")
-    print(f"Name: {name}\nID64: {addr.id64}\nXYZ: {xyz[0]} / {xyz[1]} / {xyz[2]}")
+        # Fail closed if the catalog is missing. Never silently bypass it.
+        catalog = load_catalog_systems()
+        if re.fullmatch(r"[0-9]+", value):
+            identifier = int(value, 10)
+        elif re.fullmatch(r"0[xX][0-9a-fA-F]+", value):
+            identifier = int(value, 16)
+        else:
+            aliases = catalog_aliases().get(value.casefold(), ())
+            if aliases:
+                print("Catalog system: " + " / ".join(sorted(aliases)), file=sys.stderr)
+                return 2
+            PREFIXES, INFIX_V, INFIX_C, SUFFIX_V, SUFFIX_C, MASSCODES = load_tables()
+            identifier = name_to_id64(value)
+            if procedural_name(identifier).casefold() != value.casefold():
+                return 1
+        row = catalog.get(identifier)
+        if row is not None:
+            print("Catalog system: " + row["name_common"], file=sys.stderr)
+            return 2
+        # ID64-only placement does not need name generation, except MASSCODES
+        # in the existing Address class; load the normal public tables once.
+        PREFIXES, INFIX_V, INFIX_C, SUFFIX_V, SUFFIX_C, MASSCODES = load_tables()
+        xyz = resolve_position(decode_id64(identifier))
+        if xyz is None:
+            return 1
+    except (OSError, ValueError, OverflowError, PlacementUnresolved, KeyError, csv.Error, UnicodeError):
+        return 1
+    print(" / ".join(f"{v:.5f}" for v in xyz))
     return 0
 
 
