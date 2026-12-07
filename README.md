@@ -40,7 +40,7 @@ python3 edcoords.py "Synookio FG-Y g26"
 ```
 
 ```text
-XYZ: 812.15625 / 217.90625 / 12379.78125
+812.15625 / 217.90625 / 12379.78125
 ```
 
 Convert an ID64 to its procedural name and XYZ:
@@ -49,15 +49,7 @@ Convert an ID64 to its procedural name and XYZ:
 python3 edcoords.py 1765671374
 ```
 
-For placements that require unknown inherited occupancy, the program reports an error rather than presenting an unverified position as exact. If occupancy information is available, use the repeatable `--inherited-cell X Y Z` option to supply reserved coarse cells.
-
-To explicitly calculate under an **unverified empty-parent assumption**:
-
-```sh
-python3 edcoords.py "Flyoo Prao IE-K a49-0" --assume-empty-parent
-```
-
-The empty-parent option is for investigation and does not establish the system's actual coordinates.
+For placements that require unknown inherited occupancy, the program does not establish the system's actual coordinates.
 
 ## Coordinate model
 
@@ -101,7 +93,7 @@ Known limitations:
 - Community catalogs are incomplete and occasionally contain rounded coordinates.
 - Permit lock or name overrides such as IC 4673 Sector are not yet implemented.
 
-When a required parent state is recognized as missing, the program refuses to return an exact XYZ unless a placement assumption or inherited cells are provided. Other unresolved paths may still produce incorrect coordinates.
+When a required parent state is recognized as missing, the program refuses to return an exact XYZ. Other unresolved paths may still produce incorrect coordinates.
 
 ## Data and provenance
 
