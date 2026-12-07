@@ -40,8 +40,6 @@ python3 edcoords.py "Synookio FG-Y g26"
 ```
 
 ```text
-Name: Synookio FG-Y g26
-ID64: 1765671374
 XYZ: 812.15625 / 217.90625 / 12379.78125
 ```
 
