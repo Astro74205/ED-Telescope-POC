@@ -4,6 +4,7 @@
 
 **I have been out of work for several months now.**
 **Looking for 100% remote Infra/Ops/SRE work. Not K8's Babysitting. ACTUAL SRE WORK: SLO's, SLI's, reducing toil, building automation, improving reliability, scalability. etc.**
+**I also wouldn't say not to a 100% remote Astronomy teaching position.**
 
 **For more info: [HIRE-ME-RESUME](https://github.com/Astro74205/hire-me-sre-resume). elite.igau@gmail.com**
 
