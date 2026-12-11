@@ -3,8 +3,10 @@
 **IMPORTANT NOTE:** 
 
 **I have been out of work for several months now.**
-**Looking for 100% remote Infra/Ops/SRE work. Not K8's Babysitting. ACTUAL SRE WORK:** 
+**Looking for 100% remote Infra/Ops/SRE work. Not K8's Babysitting.** 
 
+
+**ACTUAL SRE WORK:** 
 **SLO's, SLI's, reducing toil, building automation, improving reliability, scalability. etc.**
 
 
