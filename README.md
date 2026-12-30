@@ -21,7 +21,7 @@ Offline coordinate calculations for procedural star systems in *Elite Dangerous*
 
 `edcoords.py` converts procedural system names to SystemAddress (ID64), converts ID64 back to procedural names, and calculates Sol-centric XYZ coordinates using a deterministic placement model. 
 
-Procedural coordinates are calculated independently without online lookup services. Catalog systems are supported through an embedded offline lookup table.
+Procedural coordinates are calculated independently without online lookup services. Catalog systems are not currently supported.
 
 Existing procedural naming and SystemAddress conventions identify the enclosing subsector (commonly called a *boxel* in community documentation). 
 This project extends that information to calculate the system position within the subsector. 
