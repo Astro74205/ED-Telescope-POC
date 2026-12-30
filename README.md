@@ -51,6 +51,7 @@ python3 edcoords.py 1765671374
 ```
 
 For placements that require unknown inherited occupancy, the program does not establish the system's actual coordinates.
+Use --strict to withhold coordinates when supported placement models disagree
 
 ## Coordinate model
 
