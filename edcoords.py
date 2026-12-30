@@ -2,7 +2,8 @@
 """ED-Telescope POC: self-contained name/ID64 to XYZ transform.
 
 Input: one system name (quoted or unquoted), decimal or hexadecimal ID64.
-Stdout: one X / Y / Z triple on success; otherwise no output.
+Stdout: one X / Y / Z triple on success. Diagnostics go to stderr.
+Use --strict to require agreement between candidate placement histories.
 ---
 Authored system names and coordinate overrides are unsupported.
 Procedural coordinates are conditional on system existence.
@@ -354,30 +355,45 @@ def resolve_position(addr):
     return first
 
 
-def resolve_input(value):
-    """Resolve a procedural name or system ID64 without coordinate lookups."""
+def parse_input(value):
     if re.fullmatch(r"[0-9]+", value):
         identifier = int(value, 10)
     elif re.fullmatch(r"0[xX][0-9a-fA-F]+", value):
         identifier = int(value, 16)
     else:
-        identifier = name_to_id64(value)
-        if procedural_name(identifier).casefold() != value.casefold():
-            return None
-    return resolve_position(decode_id64(identifier))
+        normalized = " ".join(value.split())
+        identifier = name_to_id64(normalized)
+        if procedural_name(identifier).casefold() != normalized.casefold():
+            raise ValueError("noncanonical procedural system name")
+    return decode_id64(identifier)
+
+
+def resolve_input(value, *, strict=False):
+    addr = parse_input(value)
+    if strict:
+        return resolve_position(addr)
+    if addr.n2 > MAX_REPLAY_SERIAL:
+        raise PlacementUnresolved("serial exceeds replay limit")
+    return position_from_address(addr)
 
 
 def main(argv=None):
-    argv = sys.argv[1:] if argv is None else argv
+    argv = list(sys.argv[1:] if argv is None else argv)
+    strict = "--strict" in argv
+    if strict:
+        argv.remove("--strict")
     value = " ".join(" ".join(argv).split())
     if not value or any(arg.startswith("-") for arg in argv):
+        print("Usage: edcoords.py [--strict] SYSTEM_NAME_OR_ID64", file=sys.stderr)
         return 1
     try:
-        xyz = resolve_input(value)
+        xyz = resolve_input(value, strict=strict)
         if xyz is None:
+            print("Placement unresolved under --strict", file=sys.stderr)
             return 1
     except (OSError, ValueError, OverflowError, PlacementUnresolved, KeyError,
-            csv.Error, UnicodeError, zlib.error):
+            csv.Error, UnicodeError, zlib.error) as exc:
+        print(str(exc), file=sys.stderr)
         return 1
     print(" / ".join(f"{v:.5f}" for v in xyz))
     return 0
