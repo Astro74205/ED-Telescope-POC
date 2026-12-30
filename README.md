@@ -99,7 +99,7 @@ Known limitations:
 - Community catalogs are incomplete and occasionally contain rounded coordinates.
 - Permit lock or name overrides such as IC 4673 Sector are not yet implemented.
 
-When a required parent state is recognized as missing, the program refuses to return an exact XYZ. Other unresolved paths may still produce incorrect coordinates.
+When a required parent state is missing, the program withholds coordinates. With --strict enabled, it also withholds coordinates when supported placement models disagree. Other unresolved paths may still produce incorrect coordinates.
 
 ## Data and provenance
 
