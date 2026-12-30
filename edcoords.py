@@ -5,7 +5,8 @@ Input: one system name (quoted or unquoted), decimal or hexadecimal ID64.
 Stdout: one X / Y / Z triple on success. Diagnostics go to stderr.
 Use --strict to require agreement between candidate placement histories.
 ---
-Authored system names and coordinate overrides are unsupported.
+Optional EDAstro systems-nonproc.csv beside this script supplies catalog XYZ.
+Use --no-catalog for procedural placement only.
 Procedural coordinates are conditional on system existence.
 """
 import base64
@@ -14,6 +15,8 @@ import io
 import zlib
 import re
 import sys
+import math
+from pathlib import Path
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -368,8 +371,61 @@ def parse_input(value):
     return decode_id64(identifier)
 
 
-def resolve_input(value, *, strict=False):
+@lru_cache(maxsize=1)
+def load_catalog():
+    """Read EDAstro's raw dump once, preserving its coordinate precision."""
+    path = Path(__file__).with_name("systems-nonproc.csv")
+    by_id, by_name, folded = {}, {}, {}
+    if not path.is_file():
+        return by_id, by_name, folded
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = csv.reader(stream)
+        header = next(rows, [])
+        fields = [header.index(k) for k in ("id64", "Name", "Coord_X", "Coord_Y", "Coord_Z")]
+        for row in rows:
+            if not row:
+                continue
+            raw, name, x, y, z = (row[i].strip() for i in fields)
+            if not (x and y and z):
+                continue
+            name = " ".join(name.split())
+            key = name.casefold()
+            # ED-Telescope dev catalog corrections, applied in memory only.
+            # EDAstro lists Sol under 1000 and 12345, and rounds Sgr A*'s XYZ.
+            if key == "sol":
+                raw, xyz = "10477373803", (0.0, 0.0, 0.0)
+            elif key == "sagittarius a*":
+                raw, xyz = "20578934", (25.21875, -20.90625, 25899.96875)
+            else:
+                xyz = float(x), float(y), float(z)
+            if not all(map(math.isfinite, xyz)):
+                continue
+            if raw:
+                by_id[int(raw)] = xyz
+            if name:
+                by_name[name] = xyz
+                if folded.setdefault(key, xyz) != xyz:
+                    folded[key] = None
+    return by_id, by_name, folded
+
+
+def resolve_input(value, *, strict=False, use_catalog=True):
+    value = " ".join(value.split())
+    if use_catalog:
+        by_id, by_name, folded = load_catalog()
+        # A numeric catalog name must not shadow a known decimal ID64.
+        if value.isdecimal() and int(value) in by_id:
+            return by_id[int(value)]
+        if value in by_name:
+            return by_name[value]
+        key = value.casefold()
+        if key in folded:
+            if folded[key] is None:
+                raise ValueError("Ambiguous catalog name. Use exact capitalization or ID64.")
+            return folded[key]
     addr = parse_input(value)
+    if use_catalog and addr.id64 in by_id:
+        return by_id[addr.id64]
     if strict:
         return resolve_position(addr)
     if addr.n2 > MAX_REPLAY_SERIAL:
@@ -379,15 +435,18 @@ def resolve_input(value, *, strict=False):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    use_catalog = "--no-catalog" not in argv
+    if not use_catalog:
+        argv.remove("--no-catalog")
     strict = "--strict" in argv
     if strict:
         argv.remove("--strict")
     value = " ".join(" ".join(argv).split())
     if not value or any(arg.startswith("-") for arg in argv):
-        print("Usage: edcoords.py [--strict] SYSTEM_NAME_OR_ID64", file=sys.stderr)
+        print("Usage: edcoords.py [--strict] [--no-catalog] SYSTEM_NAME_OR_ID64", file=sys.stderr)
         return 1
     try:
-        xyz = resolve_input(value, strict=strict)
+        xyz = resolve_input(value, strict=strict, use_catalog=use_catalog)
         if xyz is None:
             print("Placement unresolved under --strict", file=sys.stderr)
             return 1
