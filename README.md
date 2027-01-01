@@ -29,8 +29,23 @@ The model covers main sequence systems in mass codes A through H, with known lim
 
 ## Requirements
 
+**Python Version:**
 - Python 3.10 or later
 - Python standard library only
+
+**C# / .Net 8 Version:**
+- Use the .NET 8 SDK or a compatible newer SDK with the .NET 8 targeting pack.
+
+Use the .NET 8 runtime to run the included portable build on Windows, Linux or macOS.
+No Python, network access or additional NuGet packages are needed.
+
+```sh
+dotnet edcoords.dll Graea Hypue JL-C b17-17
+dotnet edcoords.dll 38042537245329
+dotnet edcoords.dll --strict --no-catalog 38042537245329
+dotnet edcoords.dll Sol
+dotnet edcoords.dll --no-catalog Wregoe AC-D d12-0
+```
 
 ## Usage
 
